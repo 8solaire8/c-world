@@ -8,159 +8,71 @@ const IID   IID_IAudioRenderClient   = {0xF294ACFC, 0x3146, 0x4483, {0xA7,0xBF,0
 
 
 
-static IMMDeviceEnumerator* enumerator = NULL;
-static IMMDevice* renderer = NULL;
-static IAudioClient* renderClient = NULL;
-static IAudioRenderClient* renderService = NULL;
-static HANDLE audio_event;
-static WAVEFORMATEX* format = NULL;
-
-static Sound* g_sounds;
-static AudioCmd audio_cmd;
-static PlayingSound* playing_sounds;
-
-
-
-void
-gen_sign_wave_buff(F32 frequency, 
-                   F32* samples,
-                   F32* phase,
-                   U32 channels,
-                   U64 nFrames, 
-                   F32 samples_per_second)
+typedef struct W32_AudioState W32_AudioState;
+struct W32_AudioState
 {
-    
-    for (U64 i = 0; i < nFrames; ++i) 
-    {
-        F32 sample = sinf(*phase) * 0.1f;
-        
-        for (U64 c = 0; c < channels; ++c ) 
-        {
-            samples[i * channels + c] = sample;
-        }
-        
-        *phase += ((F32)tau32 * frequency) / samples_per_second;
-        
-        if (*phase >= tau32) 
-        {
-            *phase -= (F32)tau32;
-        }
-    }
-}
+    IMMDevice* renderer;
+    IAudioClient* render_client;
+    IAudioRenderClient* render_service;
+    HANDLE audio_event;
+    WAVEFORMATEX* format;
+};
 
-int is_audio_file(const char *filename)
-{
-    const char *ext = strrchr(filename, '.');
-    return ext &&
-    (_stricmp(ext, ".ogg") == 0 || _stricmp(ext, ".wav") == 0);
-}
-
-void
-load_sounds(Arena* arena)
-{
-    ArenaTemp temp = scratch_begin();
-    
-    WIN32_FIND_DATAA entry;
-    HANDLE find = FindFirstFileA("res\\sound\\*", &entry);
-    
-    assert(find != INVALID_HANDLE_VALUE);
-    
-    g_sounds = push_array_zero(arena, Sound, 256);
-    
-    U32 sound_idx = 0;
-    do {
-        if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-        {
-            continue;
-        }
-        if (is_audio_file(entry.cFileName))
-        {
-            // open file and read it into sound
-            Sound* s = &g_sounds[sound_idx++];
-            s->id = sound_idx;
-            String8 str = str8_cstring(entry.cFileName);
-            s->size = wav_size(str);
-            
-            s->data = push_array(arena, F32, s->size);
-            wav_load(s->data, str);
-        }
-        
-    } while (FindNextFileA(find, &entry));
-    FindClose(find);
-    
-    scratch_end(temp);
-}
-
-void 
-play_sound(U32 id)
-{
-    
-}
-
+global W32_AudioState w32_audio_state = {0};
 
 // TODO: have it work if sound source changes
 // TODO: implementing of the pushing of audio
-bool
-audio_create() 
+internal void
+ad_os_audio_system_create() 
 {
-    audio_event = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if(audio_event == NULL) return false;
+    IMMDeviceEnumerator* enumerator = NULL;
+    w32_audio_state.audio_event = CreateEvent(NULL, FALSE, FALSE, NULL);
+    
+    Assert(w32_audio_state.audio_event != NULL);
     
     HRESULT hr;
     
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    assert(SUCCEEDED(hr));
+    Assert(SUCCEEDED(hr));
     
-    hr = CoCreateInstance(
-                          &CLSID_MMDeviceEnumerator,
-                          NULL,
-                          CLSCTX_ALL,
-                          &IID_IMMDeviceEnumerator,
-                          (void**)&enumerator
-                          );
-    assert(SUCCEEDED(hr));
+    hr = CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void**)&enumerator);
+    Assert(SUCCEEDED(hr));
     
-    hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole, &renderer);
-    if(!SUCCEEDED(hr)) return false;
+    hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole, &w32_audio_state.renderer);
     
     IMMDeviceEnumerator_Release(enumerator);
+    Assert(SUCCEEDED(hr));
     
-    if(!SUCCEEDED(hr)) return false;
+    hr = IMMDevice_Activate(w32_audio_state.renderer, &IID_IAudioClient, CLSCTX_ALL, NULL, (void**)&w32_audio_state.render_client);
+    Assert(SUCCEEDED(hr));
     
-    hr = IMMDevice_Activate(renderer, &IID_IAudioClient, CLSCTX_ALL, NULL, (void**)&renderClient);
     
-    if(!SUCCEEDED(hr)) return false;
+    hr = IAudioClient_GetMixFormat(w32_audio_state.render_client, &w32_audio_state.format);
+    Assert(SUCCEEDED(hr));
     
-    hr = IAudioClient_GetMixFormat(renderClient, &format);
-    
-    if(!SUCCEEDED(hr)) return false;
-    
-    hr = IAudioClient_Initialize(renderClient, 
+    hr = IAudioClient_Initialize(w32_audio_state.render_client, 
                                  AUDCLNT_SHAREMODE_SHARED,
                                  AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
                                  0, 0,
-                                 format,
+                                 w32_audio_state.format,
                                  NULL);
+    Assert(SUCCEEDED(hr));
     
-    if(!SUCCEEDED(hr)) return false;
-    
-    hr = IAudioClient_SetEventHandle(renderClient, audio_event);
-    
-    if(!SUCCEEDED(hr)) return false;
+    hr = IAudioClient_SetEventHandle(w32_audio_state.render_client, w32_audio_state.audio_event);
+    Assert(SUCCEEDED(hr));
     
     
-    hr = IAudioClient_GetService(renderClient, &IID_IAudioRenderClient, (void**)&renderService);
+    hr = IAudioClient_GetService(w32_audio_state.render_client, &IID_IAudioRenderClient, (void**)&w32_audio_state.render_service);
+    Assert(SUCCEEDED(hr));
     
-    if(!SUCCEEDED(hr)) return false;
-    return true;
 }
 
 
-DWORD WINAPI
-audio_thread(LPVOID arg)
+internal DWORD WINAPI
+win32_audio_thread(LPVOID arg)
 {
     HRESULT hr;
-    hr = IAudioClient_Start(renderClient);
+    hr = IAudioClient_Start(w32_audio_state.render_client);
     
     if(!SUCCEEDED(hr))
     {
@@ -172,18 +84,18 @@ audio_thread(LPVOID arg)
     BYTE* buffer;
     
     U32 bufferFrames, padding;
-    IAudioClient_GetBufferSize(renderClient, &bufferFrames);
+    IAudioClient_GetBufferSize(w32_audio_state.render_client, &bufferFrames);
     
     while (true) 
     {
-        DWORD wait = WaitForSingleObject(audio_event, INFINITE);
+        DWORD wait = WaitForSingleObject(w32_audio_state.audio_event, INFINITE);
         
         if (wait != WAIT_OBJECT_0)
         {
             break;
         }
         
-        IAudioClient_GetCurrentPadding(renderClient, &padding);
+        IAudioClient_GetCurrentPadding(w32_audio_state.render_client, &padding);
         U32 nFrames = bufferFrames - padding;
         
         if (nFrames == 0)
@@ -191,49 +103,38 @@ audio_thread(LPVOID arg)
             continue;
         }
         
-        hr = IAudioRenderClient_GetBuffer(renderService, nFrames, &buffer);
+        hr = IAudioRenderClient_GetBuffer(w32_audio_state.render_service, nFrames, &buffer);
         if (!SUCCEEDED(hr))
     	{ 
             continue;
         }
         
-        gen_sign_wave_buff(440.0f,
-                           (F32*)buffer, 
-                           &phase,
-                           format->nChannels,
+        gen_sign_wave_buff(440.0f, (F32*)buffer, &phase,
+                           w32_audio_state.format->nChannels,
                            nFrames, 
-                           (F32)format->nSamplesPerSec);
+                           (F32)w32_audio_state.format->nSamplesPerSec);
         
         
-        hr = IAudioRenderClient_ReleaseBuffer(renderService, nFrames, 0);
+        hr = IAudioRenderClient_ReleaseBuffer(w32_audio_state.render_service, nFrames, 0);
     }
     
     return 0;
 }
 
 
-void 
-audio_thread_start()
+internal void 
+ad_audio_thread_start()
 {
-    HANDLE thread = CreateThread(NULL,
-                                 0,
-                                 audio_thread,
-                                 NULL,
-                                 0,
-                                 NULL
-                                 );
+    HANDLE thread = CreateThread(NULL, 0, win32_audio_thread, NULL, 0, NULL);
     
 }
 
-void
+internal void
 audio_release()
 {
-    IAudioRenderClient_Release(renderService);
-    
-    IAudioClient_Stop(renderClient);
-    IAudioClient_Release(renderClient);
-    
-    IMMDevice_Release(renderer);
-    
+    IAudioRenderClient_Release(w32_audio_state.render_service);
+    IAudioClient_Stop(w32_audio_state.render_client);
+    IAudioClient_Release(w32_audio_state.render_client);
+    IMMDevice_Release(w32_audio_state.renderer);
     CoUninitialize();
 }

@@ -1,21 +1,28 @@
 #ifndef WIN32_RENDER_H
 #define WIN32_RENDER_H
 
-typedef struct Colour Colour;
-struct Colour 
+
+typedef struct W32_Render W32_Render;
+struct W32_Render
 {
-    F32 r, g, b, a;
+    Window window;
+    
+    ID3D11DeviceContext *ctx;
+    ID3D11RenderTargetView *rtv;
+    
+    ID3D11Texture2D *bb;
+    
+    ID3D11InputLayout *il;
+    ID3D11Device *dev;
+    IDXGISwapChain *sc;
+    
+    ID3D11VertexShader *vs;
+    ID3D11PixelShader *ps;
+    
+    ID3D11Buffer *vb;
+    ID3D11Buffer *ib;
+    
 };
-
-
-bool renderer_create(Window window);
-void renderer_release();
-
-
-void push_rect( F32 x, F32 y, F32 width, F32 hight, Colour colour);
-
-void frame_begin(Window window);
-void frame_end();
 
 #endif //WIN32_RENDER_H
 

@@ -20,4 +20,5 @@ internal void
 os_create_subsystem()
 {
     w32_state.arena = arena_create();
+    
 }

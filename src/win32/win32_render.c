@@ -1,4 +1,3 @@
-
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
@@ -30,7 +29,7 @@ static ID3D11PixelShader *ps;
 static ID3D11Buffer *vb;
 static ID3D11Buffer *ib;
 
-typedef struct 
+typedef struct    
 {
     F32 x,y;
     Colour colour;
@@ -47,6 +46,7 @@ bool
 renderer_create(Window handle) 
 {
     W32_Window* window = w32_window_from_handle(handle);
+    
     DXGI_SWAP_CHAIN_DESC sd = {0};
     sd.BufferCount = 2;
     sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -56,18 +56,17 @@ renderer_create(Window handle)
     sd.Windowed = TRUE;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     
-    if (FAILED(D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE,
-                                             NULL, 0, NULL, 0, D3D11_SDK_VERSION, &sd, &sc, &dev, NULL, &ctx)))
-    {
-        return false;
-    }
+    U32 res = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE,
+                                            NULL, 0, NULL, 0, D3D11_SDK_VERSION, &sd, &sc, &dev, NULL, &ctx);
+    
+    Assert(res == 0);
     
     IDXGISwapChain_GetBuffer(sc, 0, &IID_ID3D11Texture2D, (void **)&bb);
     ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)bb, NULL, &rtv);
     ID3D11Texture2D_Release(bb);
     
     ID3DBlob *vsb, *psb;
-    D3DCompile(shader, sizeof shader, NULL, NULL, NULL, "vs_main", "vs_4_0", 0, 0, &vsb, NULL);
+    D3DCompile(shader, sizeof(shader), NULL, NULL, NULL, "vs_main", "vs_4_0", 0, 0, &vsb, NULL);
     D3DCompile(shader, sizeof shader, NULL, NULL, NULL, "ps_main", "ps_4_0", 0, 0, &psb, NULL);
     
     ID3D11Device_CreateVertexShader(dev, ID3D10Blob_GetBufferPointer(vsb),
@@ -81,13 +80,10 @@ renderer_create(Window handle)
         { "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0 },
     };
     
-    HRESULT hr = ID3D11Device_CreateInputLayout(dev, ied, ARRAYSIZE(ied),
-                                                ID3D10Blob_GetBufferPointer(vsb),
-                                                ID3D10Blob_GetBufferSize(vsb), &il);
-    if (FAILED(hr))
-    {
-        return false;
-    }
+    U32 hr = ID3D11Device_CreateInputLayout(dev, ied, ARRAYSIZE(ied),
+                                            ID3D10Blob_GetBufferPointer(vsb),
+                                            ID3D10Blob_GetBufferSize(vsb), &il);
+    Assert(hr == 0);
     
     D3D11_BUFFER_DESC bd = { VERTEX_BUFFER_SIZE, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE };
     
@@ -99,7 +95,7 @@ renderer_create(Window handle)
     return true;
 }
 
-static Window g_window;
+global Window g_window;
 
 void 
 frame_begin(Window window) 
@@ -154,21 +150,6 @@ frame_end()
     
     ID3D11DeviceContext_DrawIndexed(ctx, g_index_buffer_count, 0, 0); 
     IDXGISwapChain_Present(sc, 1, 0);
-}
-
-
-void 
-PushTryangle(U32 x, U32 y, U32 size) 
-{ 
-    
-}
-
-
-
-U32 
-screen_to_shader(U16 point)
-{
-    return 0;
 }
 
 void 

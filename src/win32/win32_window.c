@@ -18,24 +18,73 @@ get_window_size(Window handle, F32* width, F32* hight )
     
 }
 
+global OS_EventList* win32_temp_event_list = NULL;
 
 LRESULT CALLBACK 
 WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    OS_Event event = {0};
+    if(uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST)
+    {
+        event.x = GET_X_LPARAM(lParam);
+        event.y = GET_Y_LPARAM(lParam);
+        switch(uMsg)
+        {
+            case WM_MBUTTONDOWN:
+            {
+                event.kind = OS_EventKind_MouseDown;
+                event.key = OS_Key_MouseMiddle;
+            } break;
+            case WM_RBUTTONDOWN:
+            {
+                event.kind = OS_EventKind_MouseDown;
+                event.key = OS_Key_MouseRight;
+            } break;
+            case WM_LBUTTONDOWN:
+            {
+                event.kind = OS_EventKind_MouseDown;
+                event.key = OS_Key_MouseLeft;
+            } break;
+            case WM_MOUSEMOVE:
+            {
+                event.kind = OS_EventKind_MouseMove;
+            }break;
+            
+        }
+        os_push_event(win32_temp_event_list, event);
+        return 0;
+    }
     switch (uMsg)
     {
         case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
+        {
+            event.kind = OS_EventKind_Quit;
+            os_push_event(win32_temp_event_list, event);
+            return 0;
+        } break;
     }
     return DefWindowProc(hwnd, uMsg, wParam, lParam);
 }
 
-Window
+internal void
+os_events_get(OS_EventList* evts)
+{
+    win32_temp_event_list = evts;
+    MSG msg = {0};
+    if(PeekMessageW(&msg, 0, 0, 0, PM_REMOVE))
+    {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+    }
+}
+
+internal Window
 window_create(String8 name, U64 width, U64 hight)
 {
     Window handle = {0};
     handle.u64[0] = IntFromPtr((push_struct_zero(w32_state.arena, W32_Window)));
+    
+    
     
     W32_Window* window = w32_window_from_handle(handle);
     window->instance = GetModuleHandle(NULL);
@@ -44,7 +93,7 @@ window_create(String8 name, U64 width, U64 hight)
     
     wc.lpfnWndProc   = WindowProc;
     wc.hInstance     = window->instance;
-    wc.lpszClassName = L"FOR LATER";
+    wc.lpszClassName = str8_to_wchar(w32_state.arena, name);
     
     RegisterClass(&wc);
     
